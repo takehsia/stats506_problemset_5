@@ -1,0 +1,309 @@
+---
+title: "Problem Set #5"
+author: "Takehisa Satoh"
+format: pdf
+editor: visual
+---
+
+# problem_1
+# a-1
+```{r}
+setClass("waldCI",
+  slots = list(mean = "numeric", sterr = "numeric", default_level = "numeric")
+)
+
+# Function: makeWaldCI
+# Input:
+#   mean   : numeric (optional) - estimated mean
+#   sterr  : numeric (optional) - standard error
+#   lb     : numeric (optional) - lower bound of CI
+#   ub     : numeric (optional) - upper bound of CI
+#   level  : numeric (default = 0.95) - confidence level (0 < level < 1)
+#
+# Output:
+#   An object of class "waldCI" with validated slots:
+#     - mean: numeric
+#     - sterr: numeric
+#     - default_level: numeric
+
+makeWaldCI <- function(mean = NULL, sterr = NULL, lb = NULL, ub = NULL, level = 0.95) {
+  if (!is.null(mean) && !is.null(sterr)) {
+    obj <- new("waldCI", mean = mean, sterr = sterr, default_level = level)
+  } else if (!is.null(lb) && !is.null(ub)) {
+    z <- qnorm(1 - (1 - level) / 2)
+    mean_rec <- (lb + ub) / 2
+    sterr_rec <- (ub - lb) / (2 * z)
+    obj <- new("waldCI", mean = mean_rec, sterr = sterr_rec, default_level = level)
+  } else {
+    stop("Provide either (mean, sterr) or (lb, ub)")
+  }
+  validObject(obj)
+  obj
+}
+```
+
+# a-2
+```{r}
+# Function: setValidity("waldCI")
+#
+# Purpose:
+#   Define validation rules for the "waldCI" S4 class.
+#   Ensures that mean and standard error are numeric, finite,
+#   and that standard error is non-negative.
+#
+# Input:
+#   object : an instance of class "waldCI"
+#
+# Output:
+#   TRUE if the object passes validation;
+#   otherwise returns an error message.
+
+setValidity("waldCI", function(object) {
+  if (!is.numeric(object@mean) || !is.numeric(object@sterr))
+    return("mean and sterr must be numeric")
+  if (!is.finite(object@mean))
+    return("mean must be finite")
+  if (!is.finite(object@sterr) || object@sterr < 0)
+    return("sterr must be finite and >= 0")
+  TRUE
+})
+
+```
+
+# a-3
+
+```{r}
+# Function: show
+#   Display mean, standard error, and confidence interval for a waldCI object
+# Input:
+#   object : a waldCI object; level : confidence level; digits : number of digits to display
+# Output:
+#   Prints formatted mean, standard error, and confidence interval
+
+setMethod("show", "waldCI", 
+          function(object, level = object@default_level, digits = 4 ) {
+
+  
+  z <- qnorm(1 - (1 - level) / 2)
+  lb <- object@mean - z * object@sterr
+  ub <- object@mean + z * object@sterr
+
+  cat("Wald Confidence Interval\n")
+  cat("Level:", level * 100, "%\n")
+  cat("Mean:", format(object@mean, digits = digits), "\n")
+  cat("Standard Error:", format(object@sterr, digits = digits), "\n")
+  cat("Confidence Interval:", 
+      paste0("[", 
+             format(lb, digits = digits), ", ", 
+             format(ub, digits = digits), 
+             "]\n"))
+})
+
+```
+
+# a-4
+```{r}
+.zval <- function(level) qnorm(1 - (1 - level)/2)
+
+# Accessor: lb
+# Function: Compute the lower bound of the confidence interval
+# Input: object - a waldCI object; level - confidence level (0<level<1)
+# Output: numeric value representing the lower bound of the CI
+
+setGeneric("lb", function(object, level = object@default_level) standardGeneric("lb"))
+setMethod("lb", "waldCI", function(object, level = object@default_level) {
+  if (!(level > 0 && level < 1)) stop("level must be in (0,1)")
+  object@mean - .zval(level) * object@sterr
+})
+
+# Accessor: ub
+# Function: Compute the upper bound of the confidence interval
+# Input: object - a waldCI object; level - confidence level (0<level<1)
+# Output: numeric value representing the upper bound of the CI
+setGeneric("ub", function(object, level = object@default_level) standardGeneric("ub"))
+setMethod("ub", "waldCI", function(object, level = object@default_level) {
+  if (!(level > 0 && level < 1)) stop("level must be in (0,1)")
+  object@mean + .zval(level) * object@sterr
+})
+
+# Accessor: meanW
+# Function: Return the mean of the waldCI object
+# Input: object - a waldCI object
+# Output: numeric value representing the mean
+
+setGeneric("meanW", function(object) standardGeneric("meanW"))
+setMethod("meanW", "waldCI", function(object) object@mean)
+
+# Accessor: sterrW
+# Function: Return the standard error of the waldCI object
+# Input: object - a waldCI object
+# Output: numeric value representing the standard error
+setGeneric("sterrW", function(object) standardGeneric("sterrW"))
+setMethod("sterrW", "waldCI", function(object) object@sterr)
+
+```
+
+# a-4
+```{r}
+# Replacement Setter: lb<-
+# Function: Replace the lower bound of a waldCI object and update mean/sterr
+# Input: object - a waldCI object; level - confidence level; value - new lower bound
+# Output: Updated waldCI object with new mean and sterr consistent with lb and ub
+
+setGeneric("lb<-", function(object, level = object@default_level, value) standardGeneric("lb<-"))
+setReplaceMethod("lb", "waldCI", function(object, level = object@default_level, value) {
+  if (!is.numeric(value) || length(value) != 1) stop("value must be numeric length 1")
+  if (!(level > 0 && level < 1)) stop("level must be in (0,1)")
+  current_ub <- ub(object, level)
+  if (!is.finite(value) || value > current_ub) stop("Invalid lb replacement: must be finite and <= ub at that level")
+  z <- .zval(level)
+  new_mean <- (value + current_ub) / 2
+  new_sterr <- (current_ub - value) / (2 * z)
+  object@mean <- as.numeric(new_mean)
+  object@sterr <- as.numeric(new_sterr)
+  validObject(object)
+  object
+})
+
+# Replacement Setter: ub<-
+# Function: Replace the upper bound of a waldCI object and update mean/sterr
+# Input: object - a waldCI object; level - confidence level; value - new upper bound
+# Output: Updated waldCI object with new mean and sterr consistent with lb and ub
+setGeneric("ub<-", function(object, level = object@default_level, value) standardGeneric("ub<-"))
+setReplaceMethod("ub", "waldCI", function(object, level = object@default_level, value) {
+  if (!is.numeric(value) || length(value) != 1) stop("value must be numeric length 1")
+  if (!(level > 0 && level < 1)) stop("level must be in (0,1)")
+  current_lb <- lb(object, level)
+  if (!is.finite(value) || value < current_lb) stop("Invalid ub replacement: must be finite and >= lb at that level")
+  z <- .zval(level)
+  new_mean <- (current_lb + value) / 2
+  new_sterr <- (value - current_lb) / (2 * z)
+  object@mean <- as.numeric(new_mean)
+  object@sterr <- as.numeric(new_sterr)
+  validObject(object)
+  object
+})
+
+# Replacement Setter: mean<-
+# Function: Replace the mean of a waldCI object
+# Input: object - a waldCI object; value - new mean
+# Output: Updated waldCI object with the new mean
+setGeneric("mean<-", function(object, value) standardGeneric("mean<-"))
+setReplaceMethod("mean", "waldCI", function(object, value) {
+  if (!is.numeric(value) || length(value) != 1) stop("mean must be numeric length 1")
+  if (!is.finite(value)) stop("mean must be finite")
+  object@mean <- as.numeric(value)
+  validObject(object)
+  object
+})
+
+#------------------------------------------------------------
+# Replacement Setter: sterr<-
+# Function: Replace the standard error of a waldCI object
+# Input: object - a waldCI object; value - new standard error
+# Output: Updated waldCI object with the new standard error
+#------------------------------------------------------------
+setGeneric("sterr<-", function(object, value) standardGeneric("sterr<-"))
+setReplaceMethod("sterr", "waldCI", function(object, value) {
+  if (!is.numeric(value) || length(value) != 1) stop("sterr must be numeric length 1")
+  if (!is.finite(value) || value < 0) stop("sterr must be finite and >= 0")
+  object@sterr <- as.numeric(value)
+  validObject(object)
+  object
+})
+
+
+```
+
+# a-5
+```{r}
+# Replacement Setter: lb<-
+# Function: Replace the lower bound of a waldCI object and update mean/sterr
+# Input: object - a waldCI object; level - confidence level; value - new lower bound
+# Output: Updated waldCI object with new mean and sterr consistent with lb and ub
+
+setGeneric("lb<-", function(object, level = object@default_level, value) standardGeneric("lb<-"))
+setReplaceMethod("lb", "waldCI", function(object, level = object@default_level, value) {
+  if (!(level > 0 && level < 1)) stop("level must be in (0,1)")
+  current_ub <- ub(object, level)
+  
+  z <- .zval(level)
+  new_mean <- (value + current_ub) / 2
+  new_sterr <- (current_ub - value) / (2 * z)
+  object@mean <- as.numeric(new_mean)
+  object@sterr <- as.numeric(new_sterr)
+  validObject(object)
+  object
+})
+
+
+# Replacement Setter: ub<-
+# Function: Replace the upper bound of a waldCI object and update mean/sterr
+# Input: object - a waldCI object; level - confidence level; value - new upper bound
+# Output: Updated waldCI object with new mean and sterr consistent with lb and ub
+
+setGeneric("ub<-", function(object, level = object@default_level, value) standardGeneric("ub<-"))
+setReplaceMethod("ub", "waldCI", function(object, level = object@default_level, value) {
+  if (!(level > 0 && level < 1)) stop("level must be in (0,1)")
+  current_lb <- lb(object, level)
+
+  z <- .zval(level)
+  new_mean <- (current_lb + value) / 2
+  new_sterr <- (value - current_lb) / (2 * z)
+  object@mean <- as.numeric(new_mean)
+  object@sterr <- as.numeric(new_sterr)
+  validObject(object)
+  object
+})
+
+# Replacement Setter: mean<-
+# Function: Replace the mean of a waldCI object
+# Input: object - a waldCI object; value - new mean
+# Output: Updated waldCI object with the new mean
+
+setGeneric("mean<-", function(object, value) standardGeneric("mean<-"))
+setReplaceMethod("mean", "waldCI", function(object, value) {
+  if (!is.numeric(value) || length(value) != 1) stop("mean must be numeric length 1")
+  if (!is.finite(value)) stop("mean must be finite")
+  object@mean <- as.numeric(value)
+  validObject(object)
+  object
+})
+
+#------------------------------------------------------------
+# Replacement Setter: sterr<-
+# Function: Replace the standard error of a waldCI object
+# Input: object - a waldCI object; value - new standard error
+# Output: Updated waldCI object with the new standard error
+#------------------------------------------------------------
+setGeneric("sterr<-", function(object, value) standardGeneric("sterr<-"))
+setReplaceMethod("sterr", "waldCI", function(object, value) {
+  if (!is.numeric(value) || length(value) != 1) stop("sterr must be numeric length 1")
+  if (!is.finite(value) || value < 0) stop("sterr must be finite and >= 0")
+  object@sterr <- as.numeric(value)
+  validObject(object)
+  object
+})
+
+
+```
+## Quarto
+
+Quarto enables you to weave together content and executable code into a finished document. To learn more about Quarto see <https://quarto.org>.
+
+## Running Code
+
+When you click the **Render** button a document will be generated that includes both content and the output of embedded code. You can embed code like this:
+
+```{r}
+1 + 1
+```
+
+You can add options to executable code like this
+
+```{r}
+#| echo: false
+2 * 2
+```
+
+The `echo: false` option disables the printing of code (only output is displayed).
